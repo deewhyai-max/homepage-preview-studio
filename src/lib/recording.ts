@@ -3,7 +3,7 @@
 
 export type ScrollSpeed = "slow" | "normal" | "fast";
 export type Viewport = "desktop" | "mobile";
-export type OutputFormat = "9:16" | "16:9";
+export type OutputFormat = "9:16" | "16:9" | "16:10";
 export type JobStatus = "queued" | "rendering" | "completed" | "failed";
 
 export interface RecordingSettings {
@@ -26,13 +26,14 @@ export const SCROLL_SPEED_PX_PER_SEC: Record<ScrollSpeed, number> = {
 };
 
 export const VIEWPORT_SIZE: Record<Viewport, { width: number; height: number }> = {
-  desktop: { width: 1920, height: 1080 },
+  desktop: { width: 1920, height: 1200 },
   mobile: { width: 390, height: 844 },
 };
 
 export const OUTPUT_SIZE: Record<OutputFormat, { width: number; height: number }> = {
   "9:16": { width: 1080, height: 1920 },
   "16:9": { width: 1920, height: 1080 },
+  "16:10": { width: 1920, height: 1200 },
 };
 
 // Used for the length estimate before the real page height is known.
@@ -43,7 +44,7 @@ export const TYPICAL_HOMEPAGE = {
 
 /** The studio exports one format only — desktop widescreen, made for laptop mockups. */
 export const ONLY_VIEWPORT: Viewport = "desktop";
-export const ONLY_FORMAT: OutputFormat = "16:9";
+export const ONLY_FORMAT: OutputFormat = "16:10";
 
 export const DEFAULT_SETTINGS: RecordingSettings = {
   scrollSpeed: "normal",

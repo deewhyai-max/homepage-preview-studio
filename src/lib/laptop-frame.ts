@@ -1,6 +1,7 @@
 // Laptop lockup: places a still from a finished recording inside a clean
 // MacBook-style frame on a plain white background, ready for mockups.
 // Client-side only — reads the finished MP4 from its signed storage link.
+import { ONLY_FORMAT, OUTPUT_SIZE } from "./recording";
 
 export function laptopFrameFileName(job: { host: string }): string {
   const slug = job.host.replace(/[^a-z0-9.-]+/gi, "-");
@@ -26,11 +27,11 @@ async function grabStill(videoUrl: string, atSeconds: number): Promise<string> {
     video.currentTime = Math.min(Math.max(0.1, atSeconds), max);
   });
   const canvas = document.createElement("canvas");
-  canvas.width = 1920;
-  canvas.height = 1080;
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw fail();
-  ctx.drawImage(video, 0, 0, 1920, 1080);
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
   video.removeAttribute("src");
   video.load();
   let data: string;
@@ -48,9 +49,8 @@ export async function renderLaptopFramePng(videoUrl: string, atSeconds = 2.6): P
   const still = await grabStill(videoUrl, atSeconds);
 
   const W = 2320;
-  const H = 1560;
-  const screenW = 1920;
-  const screenH = 1080;
+  const H = 1680;
+  const { width: screenW, height: screenH } = OUTPUT_SIZE[ONLY_FORMAT];
   const bezel = 26;
   const lapW = screenW + bezel * 2;
   const lapH = screenH + bezel * 2;
@@ -78,7 +78,7 @@ export async function renderLaptopFramePng(videoUrl: string, atSeconds = 2.6): P
     `<g filter="url(#sh)">` +
     `<rect x="${x}" y="${y}" width="${lapW}" height="${lapH}" rx="36" fill="#15181d"/>` +
     `<g clip-path="url(#scr)">` +
-    `<image href="${still}" x="${ix}" y="${iy}" width="${screenW}" height="${screenH}" preserveAspectRatio="xMidYMid slice"/>` +
+    `<image href="${still}" x="${ix}" y="${iy}" width="${screenW}" height="${screenH}" preserveAspectRatio="xMidYMid meet"/>` +
     `</g>` +
     `<rect x="${baseX}" y="${baseY}" width="${baseW}" height="${baseH}" rx="16" fill="url(#base)"/>` +
     `<rect x="${baseX + 10}" y="${baseY + 3}" width="${baseW - 20}" height="4" rx="2" fill="#9ba0a8"/>` +

@@ -29,6 +29,13 @@
       "when": 1793938964592,
       "tag": "0003_continuous_scroll_pause",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795927210867,
+      "tag": "0004_support_desktop_16_10_exports",
+      "breakpoints": true
     }
   ]
 }

@@ -14,11 +14,11 @@ import {
 } from "./recording";
 
 describe("export lock", () => {
-  it("records desktop widescreen 16:9 only — 1920×1080 for laptop mockups", () => {
+  it("records desktop 16:10 at native 1920×1200 for laptop mockups", () => {
     expect(DEFAULT_SETTINGS.viewport).toBe("desktop");
-    expect(DEFAULT_SETTINGS.format).toBe("16:9");
-    expect(OUTPUT_SIZE["16:9"]).toEqual({ width: 1920, height: 1080 });
-    expect(VIEWPORT_SIZE.desktop).toEqual({ width: 1920, height: 1080 });
+    expect(DEFAULT_SETTINGS.format).toBe("16:10");
+    expect(OUTPUT_SIZE["16:10"]).toEqual({ width: 1920, height: 1200 });
+    expect(VIEWPORT_SIZE.desktop).toEqual({ width: 1920, height: 1200 });
   });
 });
 

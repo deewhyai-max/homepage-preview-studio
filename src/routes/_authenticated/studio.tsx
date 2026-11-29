@@ -33,13 +33,13 @@ export const Route = createFileRoute("/_authenticated/studio")({
       {
         name: "description",
         content:
-          "Record a homepage with continuous desktop scrolling and export a native 1920×1080 MP4 or laptop mockup.",
+          "Record a homepage with continuous desktop scrolling and export a native 1920×1200 MP4 or laptop mockup.",
       },
       { property: "og:title", content: "The Studio — Deewhy HQ Preview Studio" },
       {
         property: "og:description",
         content:
-          "Record a homepage with continuous desktop scrolling and export a native 1920×1080 MP4 or laptop mockup.",
+          "Record a homepage with continuous desktop scrolling and export a native 1920×1200 MP4 or laptop mockup.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -176,7 +176,7 @@ function Studio() {
             Turn any homepage into a <span className="text-primary">scroll-through</span> video.
           </h1>
           <p className="mt-4 max-w-xl text-base text-muted-foreground sm:text-lg">
-            Clean desktop recordings. Full HD, from the first screen to the footer.
+            Clean desktop recordings. 16:10, from the first screen to the footer.
           </p>
         </div>
 
@@ -253,13 +253,13 @@ function Studio() {
             <Step n={3} title="Export the video">
               <div className="flex flex-wrap gap-2">
                 <span className="rounded-full border border-primary/60 bg-primary/10 px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-primary">
-                  Widescreen 16:9
+                  Laptop 16:10
                 </span>
                 <span className="rounded-full border px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  1920×1080
+                  1920×1200
                 </span>
                 <span className="rounded-full border px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  Desktop 1920×1080
+                  Desktop 1920×1200
                 </span>
               </div>
               <p className="mt-3 text-xs text-muted-foreground">
@@ -272,7 +272,7 @@ function Studio() {
                 </div>
                 <div className="rounded-lg border p-2">
                   <dt className="text-muted-foreground">Size</dt>
-                  <dd className="mt-0.5 text-sm text-foreground">1920×1080</dd>
+                  <dd className="mt-0.5 text-sm text-foreground">1920×1200</dd>
                 </div>
                 <div className="rounded-lg border p-2">
                   <dt className="text-muted-foreground">File</dt>

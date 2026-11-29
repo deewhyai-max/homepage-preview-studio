@@ -29,7 +29,7 @@ const CARDS = [
   {
     icon: FileVideo,
     title: "Clean MP4",
-    body: "Native 1920×1080 widescreen export for presentations, laptop mockups and the web.",
+    body: "Native 1920×1200 widescreen export for presentations, laptop mockups and the web.",
   },
 ] as const;
 
@@ -129,7 +129,7 @@ export function SceneControl() {
             <ScrubStat value={Math.round(6 * eased)} label="Sections on camera" />
             <ScrubStat value={1.5 * eased} decimals={1} label="Seconds holding the hero" />
             <ScrubStat value={Math.round(1920 * eased)} label="Pixels wide" />
-            <ScrubStat value={Math.round(1080 * eased)} label="Pixels tall" />
+            <ScrubStat value={Math.round(1200 * eased)} label="Pixels tall" />
           </div>
           <div className="mt-4 flex items-center justify-between rounded-xl border bg-monitor px-4 py-3">
             <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">

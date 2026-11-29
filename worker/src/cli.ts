@@ -25,7 +25,7 @@ try {
     scrollSpeed: (opt("speed") as ScrollSpeed) ?? "normal",
     pauseSeconds: DEFAULT_SETTINGS.pauseSeconds,
     viewport: flag("mobile") ? "mobile" : "desktop",
-    format: flag("vertical") ? "9:16" : "16:9",
+    format: flag("vertical") ? "9:16" : DEFAULT_SETTINGS.format,
     outPath: out,
     signal: new AbortController().signal,
     onProgress: (phase, p) => process.stdout.write(`\r${phase.padEnd(8)} ${(p * 100).toFixed(0).padStart(3)}%`),

@@ -17,7 +17,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-           "Preview Studio records a public homepage as a continuous desktop scroll-through MP4 at 1920×1080, with a clean laptop mockup export.",
+           "Preview Studio records a public homepage as a continuous desktop scroll-through MP4 at 1920×1200, with a clean laptop mockup export.",
       },
       {
         property: "og:title",
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/")({
       {
         property: "og:description",
         content:
-           "Record public homepages as continuous 1920×1080 desktop videos and clean laptop mockups.",
+           "Record public homepages as continuous 1920×1200 desktop videos and clean laptop mockups.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -39,7 +39,7 @@ const BENEFITS = [
   {
     icon: Monitor,
     title: "Pick your frame",
-    body: "A native 1920×1080 desktop view, ready for laptop mockups and widescreen video.",
+    body: "A native 1920×1200 desktop view, ready for laptop mockups and widescreen video.",
   },
   {
     icon: Sparkles,
@@ -103,7 +103,7 @@ function Landing() {
             </h2>
             <p className="mt-3 max-w-xl text-sm text-muted-foreground sm:text-base">
               The recording happens in a cloud browser, so a ten-year-old machine only needs a tab
-              open — the finished video comes out clean at 1080p.
+              open — the finished video comes out clean at 1920×1200.
             </p>
           </Reveal>
           <div className="mt-10 grid gap-4 sm:grid-cols-3">
