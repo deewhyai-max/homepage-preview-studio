@@ -76,7 +76,7 @@ function Studio() {
   const [touched, setTouched] = useState(false);
   const [settings, setSettings] = useState<RecordingSettings>(DEFAULT_SETTINGS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { jobs, loading, creating, enqueue, retry, remove } = useRenderJobs();
+  const { jobs, loading, creating, enqueue, retry, remove, startQueued } = useRenderJobs();
 
   const check = useMemo(() => toHomepageUrl(url), [url]);
   const estimate = estimateTypicalDuration(settings);
@@ -314,6 +314,7 @@ function Studio() {
                 onSelect={setSelectedId}
                 onDownload={download}
                 onFrameDownload={downloadFrame}
+                onStartQueued={startQueued}
                 onRetry={async (job) => {
                   try {
                     setSelectedId(await retry(job));

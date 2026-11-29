@@ -7,6 +7,7 @@ import { assertServiceConfig, config } from "./config.ts";
 import { CancelledError, JobError, ShutdownError, toJobError } from "./errors.ts";
 import { errInfo, log } from "./log.ts";
 import { recordHomepage } from "./recorder.ts";
+import { recorderHandler } from "./http.ts";
 
 assertServiceConfig();
 const api = new AppApi(config.appUrl, config.token, config.workerId);
@@ -20,7 +21,7 @@ const sleep = (ms: number) =>
     shutdown.signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
   });
 
-async function process_(job: ClaimedJob): Promise<void> {
+async function process_(job: ClaimedJob): Promise<boolean> {
   const ctl = new AbortController();
   running.set(job.id, ctl);
   const timer = setTimeout(() => ctl.abort(new JobError("The recording took too long and was stopped.", false)), config.jobTimeoutMs);
@@ -52,15 +53,17 @@ async function process_(job: ClaimedJob): Promise<void> {
     await api.upload(up.signedUrl, outPath);
     await api.complete(job.id, result.durationSeconds, result.fileSizeBytes);
     log.info("job done", { jobId: job.id, ...result });
+    return false;
   } catch (err) {
     const reason = ctl.signal.aborted ? ctl.signal.reason : err;
     if (reason instanceof CancelledError) log.info("job cancelled", { jobId: job.id });
-    else if (reason instanceof ShutdownError) await api.fail(job.id, "Recorder restarted", true);
+    else if (reason instanceof ShutdownError) return await api.fail(job.id, "Recorder restarted. Please try again.", config.mode === "poll");
     else {
       const je = toJobError(reason);
       log.error("job failed", { jobId: job.id, msg: je.userMessage, ...errInfo(je.cause ?? reason) });
-      await api.fail(job.id, je.userMessage, je.retryable);
+      return await api.fail(job.id, je.userMessage, je.retryable);
     }
+    return false;
   } finally {
     clearTimeout(timer);
     shutdown.signal.removeEventListener("abort", onShutdown);
@@ -90,24 +93,34 @@ async function loop(): Promise<void> {
   }
 }
 
-// Health check for Railway / Render / Fly.
-http
-  .createServer((_req, res) => {
-    const healthy = Date.now() - lastPollOk < 120_000;
-    res.writeHead(healthy ? 200 : 503, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: healthy, running: running.size }));
-  })
-  .listen(config.port, () => log.info("health server", { port: config.port }));
+// The HTTP response ends only AFTER capture/upload, not immediately after accepting the job.
+const server = http.createServer(recorderHandler({
+  token: config.token,
+  concurrency: config.concurrency,
+  healthy: () => config.mode === "on-demand" || Date.now() - lastPollOk < 120_000,
+  render: async (jobId) => {
+    if (shutdown.signal.aborted) throw new ShutdownError();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const job = await api.claim(jobId);
+      if (!job) return; // Completed, removed, or already claimed; no duplicate capture.
+      const requeued = await process_(job);
+      if (!requeued || shutdown.signal.aborted) return;
+    }
+  },
+}));
+server.requestTimeout = 26 * 60_000;
+server.listen(config.port, () => log.info("health server", { port: config.port, mode: config.mode }));
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => {
     if (shutdown.signal.aborted) process.exit(1);
     log.info("shutting down", { running: running.size });
     shutdown.abort();
+    server.close();
     const deadline = Date.now() + 15_000;
     while (running.size && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
     process.exit(0);
   });
 }
 
-void loop();
+if (config.mode === "poll") void loop();

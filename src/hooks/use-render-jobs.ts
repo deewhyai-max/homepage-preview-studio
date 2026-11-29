@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -13,6 +15,7 @@ import {
   type Viewport,
 } from "@/lib/recording";
 import { useSessionUser } from "@/lib/session";
+import { startRecorder } from "@/lib/recorder.functions";
 
 // Render jobs live in the database. The person creates and removes their own
 // jobs; the self-hosted recorder (worker/) claims them and reports progress,
@@ -94,7 +97,20 @@ export function useRenderJobs() {
   const user = useSessionUser();
   const userId = user?.id ?? null;
   const queryClient = useQueryClient();
+  const startRecorderFn = useServerFn(startRecorder);
+  const dispatched = useRef(new Set<string>());
   const queryKey = useMemo(() => ["render_jobs", userId] as const, [userId]);
+  const dispatch = useCallback((id: string) => {
+    if (dispatched.current.has(id)) return;
+    dispatched.current.add(id);
+    void startRecorderFn({ data: { jobId: id } }).then((result) => {
+      if (!result.ok) toast.error(result.error);
+    }).catch(() => {
+      toast.error("The recorder connection was interrupted. Check your recording's status before trying again.");
+    }).finally(() => {
+      void queryClient.invalidateQueries({ queryKey });
+    });
+  }, [startRecorderFn, queryClient, queryKey]);
 
   const query = useQuery({
     queryKey,
@@ -157,6 +173,7 @@ export function useRenderJobs() {
     },
     onSuccess: (row) => {
       queryClient.setQueryData<Row[]>(queryKey, (prev) => [row, ...(prev ?? []).filter((r) => r.id !== row.id)]);
+      dispatch(row.id);
     },
   });
 
@@ -192,6 +209,11 @@ export function useRenderJobs() {
 
   const jobs = useMemo(() => (query.data ?? []).map(toJob), [query.data]);
 
+  // Resume saved queued jobs when the Studio is reopened, without repeatedly waking Cloud Run.
+  useEffect(() => {
+    for (const job of jobs) if (job.status === "queued") dispatch(job.id);
+  }, [jobs, dispatch]);
+
   return {
     jobs,
     loading: query.isLoading,
@@ -200,5 +222,9 @@ export function useRenderJobs() {
     enqueue,
     retry,
     remove: removeJob,
+    startQueued: (job: RenderJob) => {
+      dispatched.current.delete(job.id);
+      dispatch(job.id);
+    },
   };
 }

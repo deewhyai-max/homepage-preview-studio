@@ -15,3 +15,4 @@
 - Render jobs are database-backed in `src/hooks/use-render-jobs.ts`; the worker consumes shared recording rules so new and retried jobs use consistent capture behavior.
 - Laptop-frame exports use shared output dimensions and preserve source-video proportions so historical recordings are not stretched.
 - The recorder worker (`worker/`) captures via CDP screencast with per-frame timestamps and encodes with an ffconcat timeline; it authenticates only with `WORKER_TOKEN` against `/api/public/worker/*` and never holds database keys — keeps credentials out of the self-hosted box.
+- Cloud Run defaults to request-bound on-demand recording: an owner-checked server function calls authenticated POST /render for a specific queued job, and the HTTP request stays open through capture, retries, and upload; polling is opt-in only for always-on hosting so idle instances can scale to zero.

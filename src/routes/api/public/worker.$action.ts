@@ -14,7 +14,7 @@ const workerId = z.string().min(1).max(120);
 const jobId = z.string().uuid();
 
 const bodies = {
-  claim: z.object({ workerId }),
+  claim: z.object({ workerId, jobId: jobId.optional() }),
   progress: z.object({
     workerId,
     jobId,
@@ -79,9 +79,25 @@ export const Route = createFileRoute("/api/public/worker/$action")({
 
         if (action === "claim") {
           const body = parsed.data as z.infer<(typeof bodies)["claim"]>;
-          const { data, error } = await db.rpc("claim_render_job", { p_worker_id: body.workerId });
-          if (error) return json({ error: error.message }, 500);
-          const job = Array.isArray(data) ? data[0] : data;
+          let job;
+          if (body.jobId) {
+            const { data: queued, error: readError } = await db.from("render_jobs")
+              .select("attempts").eq("id", body.jobId).eq("status", "queued").maybeSingle();
+            if (readError) return json({ error: readError.message }, 500);
+            if (!queued) return json({ job: null });
+            const now = new Date().toISOString();
+            const { data, error } = await db.from("render_jobs").update({
+              status: "rendering", worker_id: body.workerId, attempts: queued.attempts + 1,
+              started_at: now, heartbeat_at: now, progress: 0, phase: "launch", error: null,
+            }).eq("id", body.jobId).eq("status", "queued").eq("attempts", queued.attempts)
+              .select("*").maybeSingle();
+            if (error) return json({ error: error.message }, 500);
+            job = data;
+          } else {
+            const { data, error } = await db.rpc("claim_render_job", { p_worker_id: body.workerId });
+            if (error) return json({ error: error.message }, 500);
+            job = Array.isArray(data) ? data[0] : data;
+          }
           if (!job) return json({ job: null });
           return json({
             job: {
@@ -151,7 +167,8 @@ export const Route = createFileRoute("/api/public/worker/$action")({
               error: null,
             })
             .eq("id", id)
-            .eq("worker_id", wid);
+            .eq("worker_id", wid)
+            .eq("status", "rendering");
           if (error) return json({ error: error.message }, 500);
           return json({ ok: true });
         }
@@ -172,7 +189,8 @@ export const Route = createFileRoute("/api/public/worker/$action")({
                 },
           )
           .eq("id", id)
-          .eq("worker_id", wid);
+          .eq("worker_id", wid)
+          .eq("status", "rendering");
         if (error) return json({ error: error.message }, 500);
         return json({ ok: true, requeued: requeue });
       },

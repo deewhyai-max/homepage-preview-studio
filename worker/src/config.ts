@@ -16,6 +16,8 @@ export const config = {
   workerId: process.env["WORKER_ID"] || `${os.hostname()}-${process.pid}`,
   /** Recordings run at the same time on this machine (1 per ~2 vCPU / 2 GB). */
   concurrency: Math.max(1, int("WORKER_CONCURRENCY", 1)),
+  /** No background polling on request-billed Cloud Run. Opt in only on an always-on host. */
+  mode: process.env["WORKER_MODE"] ?? "on-demand",
   pollMs: int("POLL_INTERVAL_MS", 3000),
   jobTimeoutMs: int("JOB_TIMEOUT_MS", 8 * 60_000),
   navTimeoutMs: int("NAV_TIMEOUT_MS", 30_000),
@@ -33,4 +35,5 @@ export function assertServiceConfig(): void {
   const missing = [!config.appUrl && "APP_URL", !config.token && "WORKER_TOKEN"].filter(Boolean);
   if (missing.length) throw new Error(`Missing environment variable(s): ${missing.join(", ")}`);
   if (!/^https?:\/\//.test(config.appUrl)) throw new Error("APP_URL must start with https://");
+  if (config.mode !== "on-demand" && config.mode !== "poll") throw new Error("WORKER_MODE must be on-demand or poll");
 }

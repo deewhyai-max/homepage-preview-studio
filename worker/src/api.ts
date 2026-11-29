@@ -57,8 +57,8 @@ export class AppApi {
     throw lastErr;
   }
 
-  async claim(): Promise<ClaimedJob | null> {
-    const r = await this.post<{ job: ClaimedJob | null }>("claim", {}, 2);
+  async claim(jobId?: string): Promise<ClaimedJob | null> {
+    const r = await this.post<{ job: ClaimedJob | null }>("claim", jobId ? { jobId } : {}, 2);
     return r.job;
   }
 
@@ -74,11 +74,13 @@ export class AppApi {
     await this.post("complete", { jobId, durationSeconds, fileSizeBytes });
   }
 
-  async fail(jobId: string, error: string, retryable: boolean): Promise<void> {
+  async fail(jobId: string, error: string, retryable: boolean): Promise<boolean> {
     try {
-      await this.post("fail", { jobId, error: error.slice(0, 480), retryable });
+      const result = await this.post<{ requeued?: boolean }>("fail", { jobId, error: error.slice(0, 480), retryable });
+      return result.requeued === true;
     } catch (err) {
       log.error("could not report failure", { jobId, error: String(err) });
+      return false;
     }
   }
 

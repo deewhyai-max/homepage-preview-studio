@@ -28,6 +28,7 @@ export function JobQueue({
   onRemove,
   onDownload,
   onFrameDownload,
+  onStartQueued,
 }: {
   jobs: RenderJob[];
   selectedId: string | null;
@@ -36,6 +37,7 @@ export function JobQueue({
   onRemove: (job: RenderJob) => void;
   onDownload: (job: RenderJob) => Promise<void>;
   onFrameDownload: (job: RenderJob) => Promise<void>;
+  onStartQueued: (job: RenderJob) => void;
 }) {
   const [downloading, setDownloading] = useState<string | null>(null);
   if (jobs.length === 0) {
@@ -151,6 +153,11 @@ export function JobQueue({
                     {downloading === job.id ? <Loader2 className="animate-spin" /> : <Download />} Download MP4
                   </Button>
                 </>
+                )}
+                {job.status === "queued" && (
+                  <Button size="sm" variant="secondary" onClick={() => onStartQueued(job)}>
+                    <RotateCcw /> Start
+                  </Button>
                 )}
                 {job.status === "failed" && (
                   <Button size="sm" variant="secondary" onClick={() => onRetry(job)}>
