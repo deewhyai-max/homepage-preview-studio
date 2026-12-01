@@ -131,7 +131,7 @@ function AuthPage() {
     }
   };
 
-  const handleOAuth = async (provider: "google" | "lovable") => {
+  const handleOAuth = async (provider: "google") => {
     setBusy(true);
     try {
       const result = await lovable.auth.signInWithOAuth(provider, {
@@ -283,14 +283,6 @@ function AuthPage() {
                     >
                       <GoogleIcon /> Continue with Google
                     </Button>
-                    <button
-                      type="button"
-                      className="lovable-auth-button"
-                      onClick={() => void handleOAuth("lovable")}
-                      disabled={busy}
-                    >
-                      Continue with Lovable
-                    </button>
                   </div>
 
                   <p className="mt-5 flex items-center justify-center gap-1.5 text-center font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
