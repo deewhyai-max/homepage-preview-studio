@@ -254,9 +254,19 @@ async function captureWhile(
   await page.screenshot({ path: seed, type: "jpeg", quality: 92 });
   const start = Date.now() / 1000;
   await run();
-  const end = Date.now() / 1000;
-  await sleep(150);
+  let end = Date.now() / 1000;
+  // Let Chromium flush queued repaints (slow on software rendering) so footer frames aren't lost.
+  const flushStart = Date.now();
+  let seen = raw.length;
+  let quietSince = Date.now();
+  while (Date.now() - flushStart < 3000) {
+    await sleep(100);
+    if (raw.length !== seen) { seen = raw.length; quietSince = Date.now(); }
+    else if (Date.now() - quietSince >= 500) break;
+  }
   await cdp.send("Page.stopScreencast").catch(() => {});
+  const lastTs = raw.at(-1)?.ts ?? end;
+  if (lastTs > end) end = lastTs + 0.5;
   await Promise.all(writes);
   await cdp.detach().catch(() => {});
 

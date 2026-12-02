@@ -164,18 +164,44 @@ export const PAGE_HELPERS = String.raw`
     async runPlan(steps) {
       hideConsent(); // banners that only appeared during the pre-scroll
       this.to(0);
-      for (const s of steps) {
+      let lastScroll = -1;
+      steps.forEach((s, i) => { if (s.kind !== "hold") lastScroll = i; });
+      const nudge = () => { try { window.dispatchEvent(new Event("scroll")); } catch {} };
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i];
         const start = performance.now();
         const dur = Math.max(1, s.seconds * 1000);
         if (s.kind === "hold") {
-          this.to(s.at);
-          while (performance.now() - start < dur) await raf();
+          // Holds after the final sweep sit at the real (possibly grown) bottom.
+          const at = i > lastScroll && lastScroll >= 0 ? this.max() : s.at;
+          this.to(at);
+          while (performance.now() - start < dur) {
+            if (i > lastScroll && lastScroll >= 0) this.to(this.max());
+            await raf();
+          }
           continue;
         }
+        const last = i === lastScroll;
         for (;;) {
           const t = Math.min(1, (performance.now() - start) / dur);
-          this.to(s.from + (s.to - s.from) * t);
+          // The final sweep follows the live page height so growing pages still reach the footer.
+          const target = last ? Math.max(s.to, this.max()) : s.to;
+          this.to(s.from + (target - s.from) * t);
+          nudge();
           if (t >= 1) break;
+          await raf();
+        }
+        if (last) {
+          // Don't stop on the clock: keep going until the browser is physically at the bottom.
+          const guard = performance.now();
+          while (this.pos() < this.max() - 2 && performance.now() - guard < 8000) {
+            const cur = this.pos();
+            this.to(Math.min(this.max(), cur + Math.max(40, innerHeight * 0.08)));
+            nudge();
+            await raf();
+          }
+          this.to(this.max());
+          nudge();
           await raf();
         }
       }
