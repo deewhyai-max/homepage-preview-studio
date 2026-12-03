@@ -5,6 +5,7 @@ import { chromium, type Browser, type CDPSession, type LaunchOptions, type Page 
 
 import {
   MAX_SCROLL_PX,
+  SCROLL_SPEED_PX_PER_SEC,
   VIEWPORT_SIZE,
   planDurationSeconds,
   planScroll,
@@ -255,11 +256,21 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
           stepPx: number;
           delayMs: number;
           maxMs: number;
-        }) => Promise<number>;
+          stableChecks?: number;
+          settleCheckMs?: number;
+        }) => Promise<{ scrolledTo: number; finalMax: number }>;
         eagerMedia: (ms: number) => Promise<void>;
         toTop: () => Promise<void>;
         measure: () => { pageHeight: number; viewportHeight: number; sectionTops: number[] };
-        runPlan: (steps: ReturnType<typeof planScroll>) => Promise<void>;
+        runPlan: (
+          steps: ReturnType<typeof planScroll>,
+          opts?: { speedPxPerSec?: number; maxScrollCap?: number },
+        ) => Promise<{
+          finalPos: number;
+          finalMax: number;
+          reachedBottom: boolean;
+          checksPassed: number;
+        }>;
       };
     };
 
@@ -276,12 +287,18 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
     report("prescan", 0);
     const ticker = setInterval(() => report("prescan", prescanLocal * 0.9), 500);
     try {
-      await page.evaluate((o) => (window as unknown as DwWindow).__dw.prescan(o), {
-        maxScroll: MAX_SCROLL_PX,
-        stepPx: Math.round(vp.height * 0.6),
-        delayMs: 220,
-        maxMs: 45_000,
-      });
+      const prescanResult = await page.evaluate(
+        (o) => (window as unknown as DwWindow).__dw.prescan(o),
+        {
+          maxScroll: MAX_SCROLL_PX,
+          stepPx: Math.round(vp.height * 0.55),
+          delayMs: 260,
+          maxMs: 90_000,
+          stableChecks: 3,
+          settleCheckMs: 350,
+        },
+      );
+      log.info("prescan complete", prescanResult);
       await page.evaluate((ms) => (window as unknown as DwWindow).__dw.eagerMedia(ms), 6000);
       await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
     } finally {
@@ -297,11 +314,13 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
       settings: { scrollSpeed: opts.scrollSpeed, pauseSeconds: opts.pauseSeconds },
     });
     const planned = planDurationSeconds(steps);
+    const speedPxPerSec = SCROLL_SPEED_PX_PER_SEC[opts.scrollSpeed];
     log.info("scroll plan", {
       pageHeight: m.pageHeight,
       sections: m.sectionTops.length,
       steps: steps.length,
       planned,
+      speedPxPerSec,
     });
     report("prescan", 1);
     check();
@@ -313,10 +332,14 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
       const tick = setInterval(() => {
         const el = (Date.now() - t0) / 1000;
         if (el < heroSec) report("hero", el / heroSec);
-        else report("scroll", (el - heroSec) / Math.max(0.1, planned - heroSec));
+        else report("scroll", Math.min(0.99, (el - heroSec) / Math.max(0.1, planned - heroSec)));
       }, 500);
       try {
-        await page.evaluate((s) => (window as unknown as DwWindow).__dw.runPlan(s), steps);
+        const summary = await page.evaluate(
+          ({ s, runOpts }) => (window as unknown as DwWindow).__dw.runPlan(s, runOpts),
+          { s: steps, runOpts: { speedPxPerSec, maxScrollCap: MAX_SCROLL_PX } },
+        );
+        log.info("scroll complete", summary);
       } finally {
         clearInterval(tick);
       }
