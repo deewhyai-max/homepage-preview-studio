@@ -197,8 +197,20 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
       // Many big sites (Stripe, GitHub…) forbid inline scripts; our scroll helpers must still run.
       bypassCSP: true,
     });
-    // SSRF guard + homepage-only: block private hosts, and any top-level navigation away from the homepage.
-    await context.route("**/*", (route) => {
+    // SSRF guard + homepage-only: block private hosts, non-web schemes, DNS-rebound targets, and top-level navigation away from homepage.
+    let blockedNavigationErr: JobError | undefined;
+    const hostChecks = new Map<string, Promise<void>>();
+    const checkHostPublic = (hostname: string): Promise<void> => {
+      const key = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+      let p = hostChecks.get(key);
+      if (!p) {
+        p = assertPublicHost(key);
+        hostChecks.set(key, p);
+      }
+      return p;
+    };
+
+    await context.route("**/*", async (route) => {
       const req = route.request();
       let u: URL;
       try {
@@ -207,12 +219,30 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
         return route.abort();
       }
       if (u.protocol === "data:" || u.protocol === "blob:") return route.continue();
+      if (u.protocol !== "http:" && u.protocol !== "https:") return route.abort("blockedbyclient");
       if (isBlockedRequestHost(u.hostname)) return route.abort("blockedbyclient");
-      if (req.isNavigationRequest() && req.frame().parentFrame() === null) {
+
+      const isTopNav = req.isNavigationRequest() && req.frame().parentFrame() === null;
+      if (isTopNav) {
         const sameSite =
           u.hostname.replace(/^www\./, "") === homepage.hostname.replace(/^www\./, "");
         const isHome = u.pathname === "/" || u.pathname === "";
         if (!(sameSite && isHome) && !req.redirectedFrom()) return route.abort("blockedbyclient");
+        try {
+          await checkHostPublic(u.hostname);
+        } catch (err) {
+          if (err instanceof JobError) blockedNavigationErr = err;
+          return route.abort("blockedbyclient");
+        }
+        return route.continue();
+      }
+
+      try {
+        await checkHostPublic(u.hostname);
+      } catch (err) {
+        if (err instanceof JobError && !err.retryable && /private network/i.test(err.userMessage)) {
+          return route.abort("blockedbyclient");
+        }
       }
       return route.continue();
     });
@@ -228,10 +258,17 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
 
     // Load
     report("load", 0);
-    const resp = await page.goto(homepage.toString(), {
-      waitUntil: "domcontentloaded",
-      timeout: config.navTimeoutMs,
-    });
+    let resp: Awaited<ReturnType<Page["goto"]>>;
+    try {
+      resp = await page.goto(homepage.toString(), {
+        waitUntil: "domcontentloaded",
+        timeout: config.navTimeoutMs,
+      });
+    } catch (err) {
+      if (blockedNavigationErr) throw blockedNavigationErr;
+      throw err;
+    }
+    if (blockedNavigationErr) throw blockedNavigationErr;
     if (resp && resp.status() >= 400) {
       const status = resp.status();
       if (status === 401 || status === 403 || status === 429) {

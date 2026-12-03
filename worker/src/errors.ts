@@ -42,13 +42,13 @@ export function toJobError(err: unknown): JobError {
 
   const rules: [RegExp, string | (() => string), boolean][] = [
     [
-      /EAI_AGAIN|ETIMEDOUT|ESERVFAIL/i,
+      /EAI_AGAIN|EAI_FAIL|ETIMEDOUT|ESERVFAIL|SERVFAIL|ERR_DNS_/i,
       () =>
         `DNS lookup temporarily failed (${summary}). Check your network or DNS resolver and try again.`,
       true,
     ],
     [
-      /ERR_NAME_NOT_RESOLVED|ENOTFOUND|EAI_NODATA/i,
+      /ERR_NAME_NOT_RESOLVED|ENOTFOUND/i,
       () => `We couldn't find that website (${summary}). Check the address and try again.`,
       false,
     ],
