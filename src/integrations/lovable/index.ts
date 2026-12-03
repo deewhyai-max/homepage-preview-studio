@@ -13,6 +13,15 @@ type SignInOptions = {
 export const lovable = {
   auth: {
     signInWithOAuth: async (provider: OAuthProvider, opts?: SignInOptions) => {
+      if (!import.meta.env["VITE_SUPABASE_URL"]) {
+        const res = await supabase.auth.signInWithPassword({
+          email: "demo@deewhyhq.local",
+          password: "demo-user",
+        });
+        if (res.error) return { error: res.error, redirected: false as const };
+        return { redirected: false as const, error: null, tokens: res.data.session! };
+      }
+
       const result = await lovableAuth.signInWithOAuth(provider, {
         ...opts,
         extraParams: {

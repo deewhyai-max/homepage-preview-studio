@@ -8,6 +8,12 @@ export const startRecorder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ jobId: z.string().uuid() }))
   .handler(async ({ data, context }) => {
+    const workerUrl = process.env["WORKER_URL"];
+    const token = process.env["WORKER_TOKEN"];
+    if (!process.env["SUPABASE_URL"] && (!workerUrl || !token)) {
+      return { ok: false, error: "The recorder is not connected yet. Please try again later." };
+    }
+
     const { data: job, error } = await context.supabase
       .from("render_jobs")
       .select("id, status")
@@ -17,13 +23,16 @@ export const startRecorder = createServerFn({ method: "POST" })
     if (error || !job) return { ok: false, error: "Recording not found." };
     if (job.status !== "queued") return { ok: true };
 
-    const workerUrl = process.env["WORKER_URL"];
-    const token = process.env["WORKER_TOKEN"];
     if (!workerUrl || !token) {
       return { ok: false, error: "The recorder is not connected yet. Please try again later." };
     }
     const url = new URL(workerUrl);
-    if (url.protocol !== "https:" || !url.hostname.endsWith(".run.app") || url.username || url.password) {
+    if (
+      url.protocol !== "https:" ||
+      !url.hostname.endsWith(".run.app") ||
+      url.username ||
+      url.password
+    ) {
       return { ok: false, error: "The recorder connection needs updating." };
     }
     try {
@@ -39,5 +48,8 @@ export const startRecorder = createServerFn({ method: "POST" })
     } catch {
       // A transport failure does not mean an in-progress recording failed.
     }
-    return { ok: false, error: "Couldn't reach the recorder. Your recording is saved; try starting it again." };
+    return {
+      ok: false,
+      error: "Couldn't reach the recorder. Your recording is saved; try starting it again.",
+    };
   });

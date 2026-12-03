@@ -1,7 +1,7 @@
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 
-import { chromium, type Browser, type CDPSession, type Page } from "playwright";
+import { chromium, type Browser, type CDPSession, type LaunchOptions, type Page } from "playwright";
 
 import {
   MAX_SCROLL_PX,
@@ -17,6 +17,7 @@ import {
 import { config } from "./config.ts";
 import { encodeMp4, writeConcatList, type TimedFrame } from "./encode.ts";
 import { JobError } from "./errors.ts";
+import { checkFfmpeg } from "./ffmpeg.ts";
 import { log } from "./log.ts";
 import { PAGE_HELPERS } from "./page-scripts.ts";
 import { assertPublicHost, isBlockedRequestHost } from "./safety.ts";
@@ -56,13 +57,112 @@ function launchArgs(): string[] {
     "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows",
   ];
-  if (config.gpu) args.push("--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--use-angle=default");
+  if (config.gpu)
+    args.push(
+      "--enable-gpu",
+      "--ignore-gpu-blocklist",
+      "--enable-gpu-rasterization",
+      "--use-angle=default",
+    );
   else args.push("--use-gl=angle", "--use-angle=swiftshader");
   return args;
 }
 
+function findExistingExecutableCandidates(): string[] {
+  const candidates: string[] = [];
+  if (process.platform === "win32") {
+    const roots = [
+      process.env["PROGRAMFILES"],
+      process.env["PROGRAMFILES(X86)"],
+      process.env["LOCALAPPDATA"],
+    ].filter((v): v is string => Boolean(v));
+    const rels = [
+      "Microsoft\\Edge\\Application\\msedge.exe",
+      "Google\\Chrome\\Application\\chrome.exe",
+      "Chromium\\Application\\chrome.exe",
+    ];
+    for (const root of roots) {
+      for (const rel of rels) {
+        const p = path.join(root, rel);
+        if (existsSync(p)) candidates.push(p);
+      }
+    }
+  } else if (process.platform === "darwin") {
+    const macBins = [
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    ];
+    for (const p of macBins) if (existsSync(p)) candidates.push(p);
+  } else {
+    const pathDirs = (process.env["PATH"] ?? "").split(path.delimiter).filter(Boolean);
+    const names = [
+      "chromium",
+      "chromium-browser",
+      "google-chrome",
+      "google-chrome-stable",
+      "microsoft-edge",
+      "microsoft-edge-stable",
+    ];
+    for (const dir of pathDirs) {
+      for (const name of names) {
+        const p = path.join(dir, name);
+        if (existsSync(p)) candidates.push(p);
+      }
+    }
+  }
+  return Array.from(new Set(candidates));
+}
+
+async function launchBrowser(args: string[]): Promise<Browser> {
+  if (config.chromiumPath) {
+    if (!existsSync(config.chromiumPath)) {
+      throw new JobError(
+        `Configured browser executable was not found at CHROMIUM_PATH ("${config.chromiumPath}").`,
+        false,
+      );
+    }
+    return chromium.launch({ headless: true, args, executablePath: config.chromiumPath });
+  }
+
+  const attempts: { label: string; opts: LaunchOptions }[] = [
+    { label: "Playwright Chromium", opts: { headless: true, args } },
+    { label: "Microsoft Edge", opts: { headless: true, args, channel: "msedge" } },
+    { label: "Google Chrome", opts: { headless: true, args, channel: "chrome" } },
+    ...findExistingExecutableCandidates().map((executablePath) => ({
+      label: executablePath,
+      opts: { headless: true, args, executablePath },
+    })),
+  ];
+
+  let lastErr: unknown;
+  for (const attempt of attempts) {
+    try {
+      const browser = await chromium.launch(attempt.opts);
+      log.info("browser launched", { target: attempt.label });
+      return browser;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw new JobError(
+    "Could not launch Chromium or Microsoft Edge. Run `npx playwright install chromium` in the worker folder, install Microsoft Edge or Chrome, or set CHROMIUM_PATH.",
+    false,
+    { cause: lastErr },
+  );
+}
+
 /** Records the homepage as a scroll-through MP4. Homepage only — every other navigation is blocked. */
 export async function recordHomepage(opts: RecordOptions): Promise<RecordResult> {
+  const ffmpeg = checkFfmpeg();
+  if (!ffmpeg.ok) {
+    throw new JobError(
+      ffmpeg.message ?? `Could not run the video encoder ("${ffmpeg.path}").`,
+      false,
+    );
+  }
+
   const homepage = new URL(opts.url);
   await assertPublicHost(homepage.hostname);
 
@@ -70,14 +170,15 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
   const framesDir = path.join(workDir, "frames");
   await fs.mkdir(framesDir);
   let browser: Browser | undefined;
-  const report = (phase: PhaseKey, local: number) => opts.onProgress(phase, progressFor(phase, local));
+  const report = (phase: PhaseKey, local: number) =>
+    opts.onProgress(phase, progressFor(phase, local));
   const check = () => {
     if (opts.signal.aborted) throw opts.signal.reason ?? new Error("aborted");
   };
 
   try {
     report("launch", 0);
-    browser = await chromium.launch({ headless: true, args: launchArgs(), executablePath: config.chromiumPath });
+    browser = await launchBrowser(launchArgs());
     const vp = VIEWPORT_SIZE[opts.viewport];
     const mobile = opts.viewport === "mobile";
     const scale = mobile ? 2 : 1;
@@ -107,7 +208,8 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
       if (u.protocol === "data:" || u.protocol === "blob:") return route.continue();
       if (isBlockedRequestHost(u.hostname)) return route.abort("blockedbyclient");
       if (req.isNavigationRequest() && req.frame().parentFrame() === null) {
-        const sameSite = u.hostname.replace(/^www\./, "") === homepage.hostname.replace(/^www\./, "");
+        const sameSite =
+          u.hostname.replace(/^www\./, "") === homepage.hostname.replace(/^www\./, "");
         const isHome = u.pathname === "/" || u.pathname === "";
         if (!(sameSite && isHome) && !req.redirectedFrom()) return route.abort("blockedbyclient");
       }
@@ -125,9 +227,19 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
 
     // Load
     report("load", 0);
-    const resp = await page.goto(homepage.toString(), { waitUntil: "domcontentloaded", timeout: config.navTimeoutMs });
+    const resp = await page.goto(homepage.toString(), {
+      waitUntil: "domcontentloaded",
+      timeout: config.navTimeoutMs,
+    });
     if (resp && resp.status() >= 400) {
-      throw new JobError(`The homepage answered with an error (HTTP ${resp.status()}).`, resp.status() >= 500);
+      const status = resp.status();
+      if (status === 401 || status === 403 || status === 429) {
+        throw new JobError(`The website restricted automated access (HTTP ${status}).`, false);
+      }
+      if (status === 404 || status === 410) {
+        throw new JobError(`The homepage was not found (HTTP ${status}).`, false);
+      }
+      throw new JobError(`The homepage answered with an error (HTTP ${status}).`, status >= 500);
     }
     await page.waitForLoadState("load", { timeout: 15_000 }).catch(() => {});
     report("load", 0.6);
@@ -135,10 +247,26 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
     report("load", 1);
     check();
 
+    type DwWindow = Window & {
+      __dw: {
+        prepare: () => void;
+        prescan: (o: {
+          maxScroll: number;
+          stepPx: number;
+          delayMs: number;
+          maxMs: number;
+        }) => Promise<number>;
+        eagerMedia: (ms: number) => Promise<void>;
+        toTop: () => Promise<void>;
+        measure: () => { pageHeight: number; viewportHeight: number; sectionTops: number[] };
+        runPlan: (steps: ReturnType<typeof planScroll>) => Promise<void>;
+      };
+    };
+
     // Settle
     report("settle", 0);
     await page.addScriptTag({ content: PAGE_HELPERS });
-    await page.evaluate(() => (window as any).__dw.prepare());
+    await page.evaluate(() => (window as unknown as DwWindow).__dw.prepare());
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
     await sleep(1200);
     report("settle", 1);
@@ -148,22 +276,20 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
     report("prescan", 0);
     const ticker = setInterval(() => report("prescan", prescanLocal * 0.9), 500);
     try {
-      await page.evaluate(
-        (o) => (window as any).__dw.prescan(o),
-        { maxScroll: MAX_SCROLL_PX, stepPx: Math.round(vp.height * 0.6), delayMs: 220, maxMs: 45_000 },
-      );
-      await page.evaluate((ms) => (window as any).__dw.eagerMedia(ms), 6000);
+      await page.evaluate((o) => (window as unknown as DwWindow).__dw.prescan(o), {
+        maxScroll: MAX_SCROLL_PX,
+        stepPx: Math.round(vp.height * 0.6),
+        delayMs: 220,
+        maxMs: 45_000,
+      });
+      await page.evaluate((ms) => (window as unknown as DwWindow).__dw.eagerMedia(ms), 6000);
       await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
     } finally {
       clearInterval(ticker);
     }
-    await page.evaluate(() => (window as any).__dw.toTop());
+    await page.evaluate(() => (window as unknown as DwWindow).__dw.toTop());
     await sleep(900);
-    const m = (await page.evaluate(() => (window as any).__dw.measure())) as {
-      pageHeight: number;
-      viewportHeight: number;
-      sectionTops: number[];
-    };
+    const m = await page.evaluate(() => (window as unknown as DwWindow).__dw.measure());
     const steps = planScroll({
       pageHeightPx: m.pageHeight,
       viewportHeightPx: m.viewportHeight,
@@ -171,7 +297,12 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
       settings: { scrollSpeed: opts.scrollSpeed, pauseSeconds: opts.pauseSeconds },
     });
     const planned = planDurationSeconds(steps);
-    log.info("scroll plan", { pageHeight: m.pageHeight, sections: m.sectionTops.length, steps: steps.length, planned });
+    log.info("scroll plan", {
+      pageHeight: m.pageHeight,
+      sections: m.sectionTops.length,
+      steps: steps.length,
+      planned,
+    });
     report("prescan", 1);
     check();
 
@@ -185,12 +316,13 @@ export async function recordHomepage(opts: RecordOptions): Promise<RecordResult>
         else report("scroll", (el - heroSec) / Math.max(0.1, planned - heroSec));
       }, 500);
       try {
-        await page.evaluate((s) => (window as any).__dw.runPlan(s), steps);
+        await page.evaluate((s) => (window as unknown as DwWindow).__dw.runPlan(s), steps);
       } finally {
         clearInterval(tick);
       }
     });
-    if (frames.length < 1) throw new JobError("The page didn't produce any frames to record.", true);
+    if (frames.length < 1)
+      throw new JobError("The page didn't produce any frames to record.", true);
     report("scroll", 1);
     await browser.close().catch(() => {});
     browser = undefined;
@@ -261,8 +393,10 @@ async function captureWhile(
   let quietSince = Date.now();
   while (Date.now() - flushStart < 3000) {
     await sleep(100);
-    if (raw.length !== seen) { seen = raw.length; quietSince = Date.now(); }
-    else if (Date.now() - quietSince >= 500) break;
+    if (raw.length !== seen) {
+      seen = raw.length;
+      quietSince = Date.now();
+    } else if (Date.now() - quietSince >= 500) break;
   }
   await cdp.send("Page.stopScreencast").catch(() => {});
   const lastTs = raw.at(-1)?.ts ?? end;
