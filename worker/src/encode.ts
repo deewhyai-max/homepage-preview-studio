@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 
 import { OUTPUT_FPS, OUTPUT_SIZE, type OutputFormat } from "../../src/lib/recording.ts";
 import { config } from "./config.ts";
+import { ffmpegPath } from "./ffmpeg.ts";
 
 export interface TimedFrame {
   file: string;
@@ -68,7 +69,8 @@ export function encodeMp4(opts: {
   ];
 
   return new Promise((resolve, reject) => {
-    const proc = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const bin = ffmpegPath();
+    const proc = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     const onAbort = () => proc.kill("SIGKILL");
     opts.signal.addEventListener("abort", onAbort, { once: true });
@@ -84,7 +86,7 @@ export function encodeMp4(opts: {
     });
     proc.on("error", (err) => {
       opts.signal.removeEventListener("abort", onAbort);
-      reject(new Error(`ffmpeg could not start: ${err.message}`));
+      reject(new Error(`Could not run the video encoder ("${bin}"): ${err.message}`));
     });
     proc.on("close", (code) => {
       opts.signal.removeEventListener("abort", onAbort);

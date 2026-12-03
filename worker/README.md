@@ -55,6 +55,19 @@ Recommended size: 2 vCPU, 2–4 GB RAM.
 
 ## Local test (no app needed)
 ```
-cd worker && bun install
-bun run record -- https://stripe.com out.mp4 --speed normal
+cd worker && npm install
+npm run record -- https://stripe.com out.mp4 --speed normal
 ```
+`npm install` also downloads a private copy of FFmpeg, so nothing has to be
+installed system-wide. The recorder looks for the encoder in this order:
+`FFMPEG_PATH` → the copy bundled by `ffmpeg-static` → `ffmpeg` on `PATH`.
+
+**Windows:** if `npx playwright install chromium` fails on your network, point
+the recorder at the browser you already have instead:
+
+```cmd
+set CHROMIUM_PATH=C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+npm run record -- https://example.com out.mp4 --speed normal
+```
+
+The video lands in the `worker` folder as `out.mp4`.

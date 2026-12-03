@@ -35,6 +35,7 @@ export function toJobError(err: unknown): JobError {
     [/ERR_TOO_MANY_REDIRECTS/i, "The website keeps redirecting and never loads.", false],
     [/Timeout .*page\.goto|navigation timeout|ERR_TIMED_OUT/i, "The homepage didn't respond within 30 seconds.", false],
     [/Target (page, context or browser )?(has been )?closed|Browser closed|crash/i, "The recording browser crashed. We'll try again.", true],
+    [/Could not run the video encoder|ffmpeg could not start/i, "The recording machine has no video encoder yet. Please try again later.", false],
     [/ffmpeg/i, "Encoding the video failed. We'll try again.", true],
   ];
   for (const [re, text, retryable] of rules) if (re.test(msg)) return new JobError(text, retryable, { cause: err });
